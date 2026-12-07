@@ -340,6 +340,44 @@ app.MapGet("/api/scores/{modeId}", async (
     return Results.Ok(entries);
 });
 
+app.MapGet("/api/players/{playerId}/scores", async (
+    string playerId,
+    int? top,
+    JsonFileScoreStore store,
+    ChallengeStore challenges,
+    HttpContext httpContext,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    var count = Math.Clamp(top ?? JsonFileScoreStore.MaxPersonalRecords, 1, JsonFileScoreStore.MaxPersonalRecords);
+    var sanitizedPlayerId = ScoreSanitizer.SanitizePlayerId(playerId);
+
+    logger.LogInformation(
+        "GET /api/players/{PlayerId}/scores request: ClientIp={ClientIp}, Top={Top}",
+        string.IsNullOrEmpty(sanitizedPlayerId) ? "(invalid)" : sanitizedPlayerId,
+        clientIp,
+        count);
+
+    if (string.IsNullOrEmpty(sanitizedPlayerId))
+    {
+        logger.LogWarning(
+            "GET /api/players/scores rejected: ClientIp={ClientIp}, Error=PlayerId is required",
+            clientIp);
+        return Results.BadRequest(new { error = "PlayerId is required." });
+    }
+
+    var entries = await store.GetForPlayerAsync(sanitizedPlayerId, count, cancellationToken);
+    await AttachChallengeLabelsAsync(entries, challenges, cancellationToken);
+
+    logger.LogInformation(
+        "GET /api/players/{PlayerId}/scores succeeded: ClientIp={ClientIp}, ReturnedCount={ReturnedCount}",
+        sanitizedPlayerId,
+        clientIp,
+        entries.Count);
+    return Results.Ok(entries);
+});
+
 app.MapPost("/api/replays", async (
     ReplaySubmission submission,
     JsonFileScoreStore store,
@@ -429,6 +467,31 @@ app.MapGet("/api/replays/{checksum}", async (
 });
 
 app.Run();
+
+static async Task AttachChallengeLabelsAsync(
+    IReadOnlyList<PersonalScoreEntry> entries,
+    ChallengeStore challenges,
+    CancellationToken cancellationToken)
+{
+    var cache = new Dictionary<string, ChallengeDto?>(StringComparer.OrdinalIgnoreCase);
+    foreach (var entry in entries)
+    {
+        if (!ChallengeStore.IsChallengeModeId(entry.ModeId))
+            continue;
+        if (!cache.TryGetValue(entry.ModeId, out var challenge))
+        {
+            challenge = await challenges.TryGetAsync(entry.ModeId, cancellationToken);
+            cache[entry.ModeId] = challenge;
+        }
+
+        if (challenge == null)
+            continue;
+        entry.ChallengeName = challenge.Name;
+        entry.Family = challenge.Family;
+        entry.Difficulty = challenge.Difficulty;
+        entry.PeriodUnix = challenge.PeriodUnix;
+    }
+}
 
 static async Task<int> ResolveLevelCapAsync(
     string? modeId,

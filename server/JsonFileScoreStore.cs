@@ -20,6 +20,8 @@ public sealed class JsonFileScoreStore
     public const int MaxReplayBytes = 1_048_576;
     /// <summary>A score that lands at this rank or better must include a replay.</summary>
     public const int ReplayRequiredRank = 10;
+    /// <summary>Upper bound for a single personal-records response.</summary>
+    public const int MaxPersonalRecords = 500;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -79,6 +81,7 @@ public sealed class JsonFileScoreStore
             var newEntry = new StoredScoreEntry
             {
                 PlayerName = submission.PlayerName,
+                PlayerId = submission.PlayerId ?? string.Empty,
                 FinalScore = submission.FinalScore,
                 LinesCleared = submission.LinesCleared,
                 Level = submission.Level,
@@ -130,10 +133,11 @@ public sealed class JsonFileScoreStore
             entries.Add(newEntry);
 
             _logger.LogInformation(
-                "Score persisted: ModeId={ModeId}, PlayerName={PlayerName}, FinalScore={FinalScore}, " +
+                "Score persisted: ModeId={ModeId}, PlayerName={PlayerName}, PlayerId={PlayerId}, FinalScore={FinalScore}, " +
                 "Rank={Rank}, ModeEntryCount={ModeEntryCount}, FilePath={FilePath}",
                 submission.ModeId,
                 submission.PlayerName,
+                string.IsNullOrEmpty(submission.PlayerId) ? "(none)" : submission.PlayerId,
                 submission.FinalScore,
                 rank,
                 entries.Count,
@@ -194,6 +198,77 @@ public sealed class JsonFileScoreStore
             _lock.Release();
         }
     }
+
+    /// <summary>
+    /// Every stored score for a device player id, best score first.
+    /// Rank is that score's place on its own board. Entries saved before player ids
+    /// were stored are skipped.
+    /// </summary>
+    public async Task<IReadOnlyList<PersonalScoreEntry>> GetForPlayerAsync(
+        string playerId,
+        int top,
+        CancellationToken cancellationToken = default)
+    {
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            if (string.IsNullOrEmpty(playerId))
+                return Array.Empty<PersonalScoreEntry>();
+
+            var data = await ReadAsync(cancellationToken);
+            var matches = new List<PersonalScoreEntry>();
+            foreach (var (modeId, entries) in data.Modes)
+            {
+                var ordered = entries
+                    .OrderByDescending(e => e.FinalScore)
+                    .ThenBy(e => e.ElapsedSeconds)
+                    .ThenBy(e => e.SubmittedAt)
+                    .ToList();
+                for (var i = 0; i < ordered.Count; i++)
+                {
+                    var entry = ordered[i];
+                    if (!string.Equals(entry.PlayerId, playerId, StringComparison.Ordinal))
+                        continue;
+                    matches.Add(ToPersonalEntry(modeId, i + 1, entry));
+                }
+            }
+
+            var results = matches
+                .OrderByDescending(e => e.FinalScore)
+                .ThenBy(e => e.ElapsedSeconds)
+                .ThenByDescending(e => e.SubmittedAt)
+                .Take(top)
+                .ToArray();
+
+            _logger.LogInformation(
+                "Personal records queried: PlayerId={PlayerId}, RequestedTop={RequestedTop}, " +
+                "ReturnedCount={ReturnedCount}, MatchedCount={MatchedCount}",
+                playerId,
+                top,
+                results.Length,
+                matches.Count);
+
+            return results;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private static PersonalScoreEntry ToPersonalEntry(string modeId, int rank, StoredScoreEntry entry) => new()
+    {
+        Rank = rank,
+        ModeId = modeId,
+        PlayerName = entry.PlayerName,
+        FinalScore = entry.FinalScore,
+        LinesCleared = entry.LinesCleared,
+        Level = entry.Level,
+        ElapsedSeconds = entry.ElapsedSeconds,
+        SubmittedAt = entry.SubmittedAt,
+        Checksum = entry.Checksum,
+        HasReplay = entry.HasReplay
+    };
 
     public async Task<(bool Ok, string Error)> TryAttachReplayAsync(
         string checksum,
@@ -480,6 +555,8 @@ public sealed class JsonFileScoreStore
     private sealed class StoredScoreEntry
     {
         public string PlayerName { get; set; } = string.Empty;
+        /// <summary>Device player id. Empty on scores stored before personal records.</summary>
+        public string PlayerId { get; set; } = string.Empty;
         public int FinalScore { get; set; }
         public int LinesCleared { get; set; }
         public int Level { get; set; }

@@ -38,6 +38,9 @@ API:
 - `POST http://localhost:5090/api/sessions` (log a game start; not stored)
 - `POST http://localhost:5090/api/challenges` (create private board)
 - `GET  http://localhost:5090/api/challenges/{id}`
+- `GET  http://localhost:5090/api/players/{playerId}/scores?top=100` (one player's scores on every board)
+
+`playerId` is the optional device id on a score submit. It is stored with the row and is not part of the checksum. The player endpoint returns that id's scores, highest first, each with its board `modeId` and its rank on that board. Challenge rows also include the board name, family, difficulty, and frozen period. `top` defaults to 500 and cannot exceed 500. Scores saved before player ids were stored are left out.
 
 Private challenge score boards use mode ids `c_{token}` / `c_{token}-mobile`. Metadata (custom name, family, difficulty, frozen period) lives in `challenges.json`; scores stay in `highscores.json`. Discord announcements skip `c_*` boards.
 
@@ -64,7 +67,8 @@ Each period and difficulty has its own board (desktop and mobile separated). The
   "linesCleared": 42,
   "level": 5,
   "elapsedSeconds": 312.456,
-  "checksum": "<sha256 hex>"
+  "checksum": "<sha256 hex>",
+  "playerId": "<22-char device id, optional>"
 }
 ```
 
