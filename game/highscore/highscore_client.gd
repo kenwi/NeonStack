@@ -963,23 +963,33 @@ func _records_columns(panel: Rect2, ui_scale: float) -> Dictionary:
 	var body_size := maxi(12, int(round(15 * ui_scale)))
 	var show_date := not PlayDevice.is_touch_primary()
 	var name_w := 64.0 * ui_scale
+	var name_floor := 64.0 * ui_scale
+	## Longest fixed board label: daily date, hardcore, desktop.
+	var mode_sample := "Daily 2026-11-01 · Hardcore · Desktop"
+	var mode_w := 280.0 * ui_scale
+	var mode_floor := 280.0 * ui_scale
 	var date_w := 0.0
 	if _body_font != null:
-		name_w = _body_font.get_string_size(
-			"W".repeat(HighscoreConfig.MAX_PLAYER_NAME_LENGTH),
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1,
-			body_size
-		).x
+		var name_cap := _column_text_width(
+			"W".repeat(HighscoreConfig.MAX_PLAYER_NAME_LENGTH), body_size
+		)
+		name_w = _column_text_width("NAME", body_size)
+		mode_floor = _column_text_width(mode_sample, body_size)
+		mode_w = mode_floor
+		for entry in entries:
+			mode_w = maxf(mode_w, _column_text_width(_record_mode_label(entry), body_size))
+			name_w = maxf(name_w, _column_text_width(str(entry.get("playerName", "")), body_size))
+		name_w = clampf(name_w, 48.0 * ui_scale, name_cap) + 6.0 * ui_scale
+		name_floor = minf(name_w, 72.0 * ui_scale)
+		mode_floor += 8.0 * ui_scale
+		mode_w += 8.0 * ui_scale
 		if show_date:
-			date_w = _body_font.get_string_size(
-				"00.00.0000 00:00", HORIZONTAL_ALIGNMENT_LEFT, -1, body_size
-			).x + 4.0 * ui_scale
+			date_w = _column_text_width("00.00.0000 00:00", body_size) + 4.0 * ui_scale
 	elif show_date:
 		date_w = 120.0 * ui_scale
 	var widths := {
 		"rank": 40.0 * ui_scale,
-		"mode": 240.0 * ui_scale,
+		"mode": mode_w,
 		"name": name_w,
 		"date": date_w if show_date else 0.0,
 		"score": 92.0 * ui_scale,
@@ -992,24 +1002,32 @@ func _records_columns(panel: Rect2, ui_scale: float) -> Dictionary:
 	if show_date:
 		order.insert(3, "date")
 	var gap_total := gap * float(order.size() - 1)
-	_fit_column_widths(widths, inner_w - gap_total, ["mode", "name", "date", "lines", "score"], {
-		"mode": 120.0 * ui_scale,
-		"name": 64.0 * ui_scale,
+	## Shrink the name and stats before the mode label, so a full
+	## daily or weekly name stays readable.
+	var shrink: Array = ["date", "lines", "score", "name", "mode"]
+	var floors := {
+		"mode": mode_floor,
+		"name": name_floor,
 		"date": 0.0,
 		"lines": 72.0 * ui_scale,
 		"score": 72.0 * ui_scale,
-	})
+	}
+	var preferred := widths.duplicate()
+	_fit_column_widths(widths, inner_w - gap_total, shrink, floors)
 	if show_date and float(widths["date"]) < 48.0 * ui_scale:
 		show_date = false
+		widths = preferred.duplicate()
 		widths["date"] = 0.0
 		order.erase("date")
 		gap_total = gap * float(order.size() - 1)
-		_fit_column_widths(widths, inner_w - gap_total, ["mode", "name", "lines", "score"], {
-			"mode": 120.0 * ui_scale,
-			"name": 64.0 * ui_scale,
+		shrink = ["lines", "score", "name", "mode"]
+		floors = {
+			"mode": mode_floor,
+			"name": name_floor,
 			"lines": 72.0 * ui_scale,
 			"score": 72.0 * ui_scale,
-		})
+		}
+		_fit_column_widths(widths, inner_w - gap_total, shrink, floors)
 	var placed := {
 		"show_mode": true,
 		"show_date": show_date,
@@ -1027,11 +1045,20 @@ func _records_columns(panel: Rect2, ui_scale: float) -> Dictionary:
 	return placed
 
 
+func _column_text_width(text: String, font_size: int) -> float:
+	if _body_font == null:
+		return 0.0
+	return _body_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+
+
 func _fit_column_widths(widths: Dictionary, available: float, order: Array, floors: Dictionary) -> void:
 	var total := 0.0
 	for key in widths.keys():
 		total += float(widths[key])
 	var overflow := total - available
+	if overflow < -1.0 and widths.has("mode"):
+		widths["mode"] = float(widths["mode"]) - overflow
+		return
 	for key in order:
 		if overflow <= 1.0:
 			break
