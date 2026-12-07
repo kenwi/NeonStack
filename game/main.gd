@@ -184,7 +184,7 @@ var _hard_drop_hint_seen := false
 var _hard_drop_used := false
 var _hard_drop_hint_open := false
 var _hard_drop_hint_resume_rect := Rect2()
-## One-time "Challenge Friends" feature announcement.
+## One-time feature announcement. The config key changes with each new message.
 var _feature_announce_seen := false
 var _feature_announce_open := false
 var _feature_announce_ok_rect := Rect2()
@@ -275,6 +275,7 @@ var _touch_restart_rect := Rect2()
 var _mode_play_rect := Rect2()
 var _mode_help_rect := Rect2()
 var _mode_scores_rect := Rect2()
+var _mode_records_rect := Rect2()
 var _mode_challenge_rect := Rect2()
 var _mode_leave_rect := Rect2()
 var _mode_options_rect := Rect2()
@@ -1010,6 +1011,18 @@ func _open_options_from_mode_select() -> void:
 	queue_redraw()
 
 
+func _open_personal_records_from_mode_select() -> void:
+	mode_select_open = false
+	help_open = false
+	score_open = false
+	options_open = false
+	if highscores == null:
+		return
+	if highscores.has_method("open_personal_records"):
+		highscores.open_personal_records()
+	queue_redraw()
+
+
 func _open_leaderboard_from_mode_select() -> void:
 	mode_select_open = false
 	help_open = false
@@ -1368,19 +1381,17 @@ func _load_feature_announce_prefs() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(UI_CONFIG_PATH) != OK:
 		return
-	_feature_announce_seen = bool(cfg.get_value("announcements", "challenge_friends", false))
+	_feature_announce_seen = bool(cfg.get_value("announcements", "personal_records", false))
 
 
 func _save_feature_announce_prefs() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(UI_CONFIG_PATH)
-	cfg.set_value("announcements", "challenge_friends", _feature_announce_seen)
+	cfg.set_value("announcements", "personal_records", _feature_announce_seen)
 	cfg.save(UI_CONFIG_PATH)
 
 
 func _should_show_feature_announce() -> bool:
-	# Disabled: never show for any user.
-	return false
 	return not _feature_announce_seen
 
 
@@ -1423,9 +1434,9 @@ func _handle_feature_announce_input(event: InputEvent) -> bool:
 
 func _feature_announce_paragraphs() -> PackedStringArray:
 	return PackedStringArray([
-		"Challenge your friends with a private board.",
-		"Create a challenge, share the invite link, and compete on the same rules and difficulty.",
-		"Open it from the game mode screen with CHALLENGE YOUR FRIENDS.",
+		"Your scores now have a personal list.",
+		"Open YOUR RECORDS on the game mode screen. Each row adds the mode, difficulty, and device next to your usual stats.",
+		"It lists every score saved under your name, including runs from other devices.",
 	])
 
 
@@ -2650,6 +2661,9 @@ func _handle_mode_select_pointer(point: Vector2) -> bool:
 	if _mode_scores_rect.size.x > 0.0 and _mode_scores_rect.has_point(point):
 		_open_leaderboard_from_mode_select()
 		return true
+	if _mode_records_rect.size.x > 0.0 and _mode_records_rect.has_point(point):
+		_open_personal_records_from_mode_select()
+		return true
 	if _mode_challenge_rect.size.x > 0.0 and _mode_challenge_rect.has_point(point):
 		_open_challenge_from_mode_select()
 		return true
@@ -3624,6 +3638,7 @@ func _sync_touch_overlay_rects() -> void:
 	_mode_play_rect = Rect2()
 	_mode_help_rect = Rect2()
 	_mode_scores_rect = Rect2()
+	_mode_records_rect = Rect2()
 	_mode_options_rect = Rect2()
 	_mode_choice_rects.clear()
 	_diff_choice_rects.clear()
@@ -3686,6 +3701,7 @@ func _layout_mode_select(vp: Vector2) -> Dictionary:
 	_mode_play_rect = Rect2()
 	_mode_help_rect = Rect2()
 	_mode_scores_rect = Rect2()
+	_mode_records_rect = Rect2()
 	_mode_challenge_rect = Rect2()
 	_mode_leave_rect = Rect2()
 	_mode_options_rect = Rect2()
@@ -3701,10 +3717,12 @@ func _layout_mode_select(vp: Vector2) -> Dictionary:
 	var choice_h := maxf(44.0, 48.0 * ui_scale)
 	var diff_h := maxf(40.0, 44.0 * ui_scale)
 	var play_h := 48.0
-	## Secondary row (Help / Scores / Settings), then full-width challenge CTA above START.
+	## Secondary row (Help / Scores / Settings), then personal records, then the challenge CTA.
 	var link_h := maxf(38.0, 42.0 * ui_scale)
 	var link_gap := 8.0 * ui_scale
 	var link_count := 3
+	var records_h := maxf(40.0, 44.0 * ui_scale)
+	var records_gap := 8.0 * ui_scale
 	var challenge_h := (
 		0.0
 		if challenge_on or not _challenge_friends_unlocked()
@@ -3758,6 +3776,8 @@ func _layout_mode_select(vp: Vector2) -> Dictionary:
 		+ hint_block_h
 		+ 12.0 * ui_scale
 		+ link_h
+		+ records_gap
+		+ records_h
 		+ (8.0 * ui_scale + challenge_h if challenge_h > 0.0 else 0.0)
 		+ 10.0 * ui_scale
 		+ play_h
@@ -3804,6 +3824,8 @@ func _layout_mode_select(vp: Vector2) -> Dictionary:
 		- pad_bottom
 		- challenge_h
 		- challenge_gap
+		- records_h
+		- records_gap
 		- link_h
 		- 10.0 * ui_scale
 		- play_h
@@ -3821,17 +3843,23 @@ func _layout_mode_select(vp: Vector2) -> Dictionary:
 		link_w,
 		link_h
 	)
+	_mode_records_rect = Rect2(
+		panel.position.x + pad_x,
+		_mode_help_rect.end.y + records_gap,
+		choice_w,
+		records_h
+	)
 	if challenge_h > 0.0:
 		_mode_challenge_rect = Rect2(
 			panel.position.x + pad_x,
-			_mode_help_rect.end.y + challenge_gap,
+			_mode_records_rect.end.y + challenge_gap,
 			choice_w,
 			challenge_h
 		)
 	var play_y := (
 		_mode_challenge_rect.end.y + 10.0 * ui_scale
 		if challenge_h > 0.0
-		else _mode_help_rect.end.y + 10.0 * ui_scale
+		else _mode_records_rect.end.y + 10.0 * ui_scale
 	)
 	_mode_play_rect = Rect2(
 		panel.position.x + (panel.size.x - button_w) * 0.5,
@@ -4000,6 +4028,8 @@ func _draw_mode_select(vp: Vector2) -> void:
 		_draw_overlay_button(_mode_help_rect, "HELP")
 	if _mode_scores_rect.size.x > 0.0:
 		_draw_overlay_button(_mode_scores_rect, "SCORES")
+	if _mode_records_rect.size.x > 0.0:
+		_draw_overlay_button(_mode_records_rect, "YOUR RECORDS")
 	if _mode_options_rect.size.x > 0.0:
 		_draw_overlay_button(_mode_options_rect, "SETTINGS")
 	if _mode_challenge_rect.size.x > 0.0:

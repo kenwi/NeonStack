@@ -30,6 +30,8 @@ var _replay_included_in_submit := false
 var submitted_this_run := false
 var leaderboard_open := false
 var leaderboard_page := 0
+## Overlay lists this device's scores across every board, instead of one leaderboard.
+var _records_view := false
 var submit_mode_id := ""
 var view_mode_id := ""
 var _game_mode := GameModes.CLASSIC
@@ -54,6 +56,8 @@ var _submit_lock := false
 var _name_edit: LineEdit
 var _name_field_style: StyleBoxFlat
 var _editing_name := false
+var _tab_board_rect := Rect2()
+var _tab_records_rect := Rect2()
 var _tab_classic_rect := Rect2()
 var _tab_daily_rect := Rect2()
 var _tab_weekly_rect := Rect2()
@@ -207,6 +211,9 @@ func open_challenge_leaderboard() -> void:
 	if is_capturing_input():
 		return
 	_apply_challenge_submit_mode()
+	_records_view = false
+	entries.clear()
+	status_text = ""
 	leaderboard_open = true
 	leaderboard_page = 0
 	phase = Phase.LEADERBOARD
@@ -222,6 +229,7 @@ func reset_run() -> void:
 	submitted_this_run = false
 	leaderboard_open = false
 	leaderboard_page = 0
+	_records_view = false
 	pending_score = 0
 	pending_lines = 0
 	pending_level = 1
@@ -269,6 +277,7 @@ func begin_game_over(score: int, lines: int, level: int, elapsed_seconds: float)
 	submitted_rank = -1
 	status_text = ""
 	leaderboard_open = false
+	_records_view = false
 	view_mode_id = submit_mode_id
 	_sync_view_from_board_id(view_mode_id)
 	if submitted_this_run:
@@ -291,6 +300,9 @@ func open_leaderboard() -> void:
 		return
 	view_mode_id = submit_mode_id
 	_sync_view_from_board_id(view_mode_id)
+	_records_view = false
+	entries.clear()
+	status_text = ""
 	leaderboard_open = true
 	leaderboard_page = 0
 	phase = Phase.LEADERBOARD
@@ -317,10 +329,46 @@ func open_leaderboard_view(
 		unix_utc = GameModes.utc_now_unix()
 	view_mode_id = GameModes.board_id(game_mode, PlayDevice.is_touch_primary(), unix_utc, diff)
 	_sync_view_from_board_id(view_mode_id)
+	_records_view = false
+	entries.clear()
+	status_text = ""
 	leaderboard_open = true
 	leaderboard_page = 0
 	phase = Phase.LEADERBOARD
 	_fetch_leaderboard()
+	queue_redraw()
+
+
+func open_personal_records() -> void:
+	if is_capturing_input():
+		return
+	_show_personal_records()
+	leaderboard_open = true
+	phase = Phase.LEADERBOARD
+	queue_redraw()
+
+
+func _show_score_board() -> void:
+	if not _records_view and (leaderboard_open or phase == Phase.LEADERBOARD):
+		return
+	_records_view = false
+	entries.clear()
+	leaderboard_page = 0
+	status_text = ""
+	_fetch_leaderboard()
+	queue_redraw()
+
+
+func _show_personal_records() -> void:
+	if _records_view and (leaderboard_open or phase == Phase.LEADERBOARD):
+		return
+	_records_view = true
+	entries.clear()
+	leaderboard_page = 0
+	status_text = ""
+	leaderboard_open = true
+	phase = Phase.LEADERBOARD
+	_fetch_personal_records()
 	queue_redraw()
 
 
@@ -490,7 +538,8 @@ func handle_input(event: InputEvent) -> bool:
 
 	if (leaderboard_open or phase == Phase.LEADERBOARD) and not is_capturing_input():
 		var can_shift_period := (
-			not is_challenge_active()
+			not _records_view
+			and not is_challenge_active()
 			and _view_family != GameModes.CLASSIC
 		)
 		if _key_pressed(event, KEY_LEFT):
@@ -640,7 +689,13 @@ func _handle_leaderboard_pointer(event: InputEvent) -> bool:
 		return false
 	_layout_leaderboard(get_viewport_rect().size)
 	var point := PlayDevice.pointer_down_position(event)
-	if not is_challenge_active():
+	if _tab_board_rect.has_point(point):
+		_show_score_board()
+		return true
+	if _tab_records_rect.has_point(point):
+		_show_personal_records()
+		return true
+	if not _records_view and not is_challenge_active():
 		if _tab_classic_rect.has_point(point):
 			_set_view_family(GameModes.CLASSIC)
 			return true
@@ -662,10 +717,10 @@ func _handle_leaderboard_pointer(event: InputEvent) -> bool:
 		if _period_next_rect.size.x > 0.0 and _period_next_rect.has_point(point):
 			_shift_view_period(1)
 			return true
-	if _tab_desktop_rect.has_point(point):
+	if not _records_view and _tab_desktop_rect.has_point(point):
 		_set_view_platform(false)
 		return true
-	if _tab_mobile_rect.has_point(point):
+	if not _records_view and _tab_mobile_rect.has_point(point):
 		_set_view_platform(true)
 		return true
 	for page_target in _page_hit_targets:
@@ -837,6 +892,8 @@ func _draw_replay_toggle_row(label_size: int) -> void:
 
 
 func _leaderboard_columns(panel: Rect2, ui_scale: float) -> Dictionary:
+	if _records_view:
+		return _records_columns(panel, ui_scale)
 	var pad := 16.0 * ui_scale
 	var gap := 8.0 * ui_scale
 	var inner_left := panel.position.x + pad
@@ -892,7 +949,107 @@ func _leaderboard_columns(panel: Rect2, ui_scale: float) -> Dictionary:
 		"replay_btn_w": replay_btn_w,
 		"time_x": time_x,
 		"time_w": time_w,
+		"show_mode": false,
+		"mode_x": 0.0,
+		"mode_w": 0.0,
 	}
+
+
+func _records_columns(panel: Rect2, ui_scale: float) -> Dictionary:
+	var pad := 16.0 * ui_scale
+	var gap := 8.0 * ui_scale
+	var inner_left := panel.position.x + pad
+	var inner_w := panel.size.x - pad * 2.0
+	var body_size := maxi(12, int(round(15 * ui_scale)))
+	var show_date := not PlayDevice.is_touch_primary()
+	var name_w := 64.0 * ui_scale
+	var date_w := 0.0
+	if _body_font != null:
+		name_w = _body_font.get_string_size(
+			"W".repeat(HighscoreConfig.MAX_PLAYER_NAME_LENGTH),
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			body_size
+		).x
+		if show_date:
+			date_w = _body_font.get_string_size(
+				"00.00.0000 00:00", HORIZONTAL_ALIGNMENT_LEFT, -1, body_size
+			).x + 4.0 * ui_scale
+	elif show_date:
+		date_w = 120.0 * ui_scale
+	var widths := {
+		"rank": 40.0 * ui_scale,
+		"mode": 240.0 * ui_scale,
+		"name": name_w,
+		"date": date_w if show_date else 0.0,
+		"score": 92.0 * ui_scale,
+		"lv": 52.0 * ui_scale,
+		"lines": 108.0 * ui_scale,
+		"replay": 68.0 * ui_scale,
+		"time": 48.0 * ui_scale,
+	}
+	var order: Array[String] = ["rank", "mode", "name", "score", "lv", "lines", "replay", "time"]
+	if show_date:
+		order.insert(3, "date")
+	var gap_total := gap * float(order.size() - 1)
+	_fit_column_widths(widths, inner_w - gap_total, ["mode", "name", "date", "lines", "score"], {
+		"mode": 120.0 * ui_scale,
+		"name": 64.0 * ui_scale,
+		"date": 0.0,
+		"lines": 72.0 * ui_scale,
+		"score": 72.0 * ui_scale,
+	})
+	if show_date and float(widths["date"]) < 48.0 * ui_scale:
+		show_date = false
+		widths["date"] = 0.0
+		order.erase("date")
+		gap_total = gap * float(order.size() - 1)
+		_fit_column_widths(widths, inner_w - gap_total, ["mode", "name", "lines", "score"], {
+			"mode": 120.0 * ui_scale,
+			"name": 64.0 * ui_scale,
+			"lines": 72.0 * ui_scale,
+			"score": 72.0 * ui_scale,
+		})
+	var placed := {
+		"show_mode": true,
+		"show_date": show_date,
+		"replay_col_w": float(widths["replay"]),
+		"replay_btn_w": minf(60.0 * ui_scale, float(widths["replay"])),
+	}
+	var x := inner_left
+	for key in order:
+		placed["%s_x" % key] = x
+		placed["%s_w" % key] = float(widths[key])
+		x += float(widths[key]) + gap
+	if not show_date:
+		placed["date_x"] = 0.0
+		placed["date_w"] = 0.0
+	return placed
+
+
+func _fit_column_widths(widths: Dictionary, available: float, order: Array, floors: Dictionary) -> void:
+	var total := 0.0
+	for key in widths.keys():
+		total += float(widths[key])
+	var overflow := total - available
+	for key in order:
+		if overflow <= 1.0:
+			break
+		var current := float(widths[key])
+		var floor_w := float(floors.get(key, 0.0))
+		var cut := minf(overflow, maxf(0.0, current - floor_w))
+		widths[key] = current - cut
+		overflow -= cut
+	if overflow <= 1.0:
+		return
+	total = 0.0
+	for key in widths.keys():
+		total += float(widths[key])
+	if total <= available or total <= 0.0:
+		return
+	var scale := available / total
+	for key in widths.keys():
+		widths[key] = maxf(8.0, float(widths[key]) * scale)
 
 
 func _fit_leaderboard_text(text: String, max_w: float, font_size: int) -> String:
@@ -947,8 +1104,11 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 	var header_size := maxi(10, int(round(12 * ui_scale)))
 	var hint_size := maxi(11, int(round(13 * ui_scale)))
 	var y := panel.position.y + 28.0 * ui_scale
-	_draw_centered(_title_font, Vector2(panel.get_center().x, y), _board_title(), title_size, ColorTheme.accent())
-	if not is_challenge_active():
+	var title := "YOUR RECORDS" if _records_view else _board_title()
+	_draw_centered(_title_font, Vector2(panel.get_center().x, y), title, title_size, ColorTheme.accent())
+	_draw_choice(_tab_board_rect, "SCORES", not _records_view)
+	_draw_choice(_tab_records_rect, "RECORDS", _records_view)
+	if not _records_view and not is_challenge_active():
 		_draw_choice(_tab_classic_rect, "CLASSIC", _view_family == GameModes.CLASSIC)
 		_draw_choice(_tab_daily_rect, "DAILY", _view_family == GameModes.DAILY)
 		_draw_choice(_tab_weekly_rect, "WEEKLY", _view_family == GameModes.WEEKLY)
@@ -962,10 +1122,12 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 			"HARDCORE",
 			_view_difficulty == GameModes.DIFFICULTY_HARDCORE
 		)
-	_draw_choice(_tab_desktop_rect, "DESKTOP", not _view_mobile)
-	_draw_choice(_tab_mobile_rect, "MOBILE", _view_mobile)
-	y = _tab_desktop_rect.end.y + 18.0 * ui_scale
-	if is_challenge_active():
+	if not _records_view:
+		_draw_choice(_tab_desktop_rect, "DESKTOP", not _view_mobile)
+		_draw_choice(_tab_mobile_rect, "MOBILE", _view_mobile)
+	var tabs_bottom := _tab_records_rect.end.y if _records_view else _tab_desktop_rect.end.y
+	y = tabs_bottom + 18.0 * ui_scale
+	if not _records_view and is_challenge_active():
 		var settings := "%s · %s" % [
 			str(GameModes.DIFFICULTY_LABELS.get(_challenge_difficulty, _challenge_difficulty)),
 			str(GameModes.FAMILY_LABELS.get(_challenge_family, _challenge_family)),
@@ -999,7 +1161,7 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 			ColorTheme.gold()
 		)
 		y = maxf(_period_prev_rect.end.y, _period_next_rect.end.y) + 16.0 * ui_scale
-	if submitted_rank > 0 and view_mode_id == submit_mode_id:
+	if not _records_view and submitted_rank > 0 and view_mode_id == submit_mode_id:
 		_draw_centered(
 			_body_font,
 			Vector2(panel.get_center().x, y),
@@ -1023,7 +1185,7 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 		_draw_centered(
 			_body_font,
 			Vector2(panel.get_center().x, y + 20.0 * ui_scale),
-			"No scores yet",
+			"No records for this name" if _records_view else "No scores yet",
 			body_size,
 			ColorTheme.muted()
 		)
@@ -1032,6 +1194,8 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 		var row_h := 28.0 * ui_scale
 		var header_color := ColorTheme.muted()
 		_draw_leaderboard_col("#", cols.rank_x, y, cols.rank_w, header_size, header_color)
+		if bool(cols.get("show_mode", false)):
+			_draw_leaderboard_col("MODE", cols.mode_x, y, cols.mode_w, header_size, header_color)
 		_draw_leaderboard_col("NAME", cols.name_x, y, cols.name_w, header_size, header_color)
 		if cols.show_date:
 			_draw_leaderboard_col("DATE", cols.date_x, y, cols.date_w, header_size, header_color)
@@ -1053,15 +1217,28 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 			var has_replay: bool = bool(entry.get("hasReplay", false))
 			var checksum: String = str(entry.get("checksum", ""))
 			var submitted_at: String = _format_submitted_at(entry.get("submittedAt", ""))
-			var is_you := (
-				submitted_rank > 0
-				and rank == submitted_rank
-				and view_mode_id == submit_mode_id
-			)
+			var is_you := false
+			if _records_view:
+				is_you = not pending_checksum.is_empty() and checksum == pending_checksum
+			else:
+				is_you = (
+					submitted_rank > 0
+					and rank == submitted_rank
+					and view_mode_id == submit_mode_id
+				)
 			var primary := ColorTheme.gold() if is_you else ColorTheme.text()
 			var accent := ColorTheme.gold() if is_you else ColorTheme.accent()
 			var muted := ColorTheme.gold(0.78) if is_you else ColorTheme.muted()
 			_draw_leaderboard_col("#%d" % rank, cols.rank_x, y, cols.rank_w, body_size, primary)
+			if bool(cols.get("show_mode", false)):
+				_draw_leaderboard_col(
+					_record_mode_label(entry),
+					cols.mode_x,
+					y,
+					cols.mode_w,
+					body_size,
+					primary
+				)
 			_draw_leaderboard_col(pname, cols.name_x, y, cols.name_w, body_size, primary)
 			if cols.show_date:
 				_draw_leaderboard_col(submitted_at, cols.date_x, y, cols.date_w, body_size, muted)
@@ -1347,6 +1524,28 @@ func _fetch_and_play_replay(checksum: String) -> void:
 		queue_redraw()
 
 
+func _fetch_personal_records() -> void:
+	_leaderboard_gen += 1
+	var generation := _leaderboard_gen
+	var name := HighscoreChecksum.sanitize_player_name(player_name)
+	if name.is_empty():
+		entries = []
+		status_text = "Records unavailable"
+		queue_redraw()
+		return
+	# Percent-encode spaces (%20) and Latin-1 letters such as æøå (%C3%A6...).
+	var url := "%s/api/players/scores?name=%s&top=%d" % [
+		HighscoreConfig.API_BASE_URL.trim_suffix("/"),
+		name.uri_encode(),
+		HighscoreConfig.PERSONAL_RECORD_COUNT,
+	]
+	var err := _send("records", url, PackedStringArray(), HTTPClient.METHOD_GET, "", "", generation)
+	if err != OK:
+		entries = []
+		status_text = "Records unavailable"
+		queue_redraw()
+
+
 func _fetch_leaderboard() -> void:
 	_leaderboard_gen += 1
 	var generation := _leaderboard_gen
@@ -1402,8 +1601,11 @@ func _on_request_completed(
 		return
 	if kind == "leaderboard" and (
 		generation != _leaderboard_gen
+		or _records_view
 		or mode_id != HighscoreChecksum.sanitize_mode_id(view_mode_id)
 	):
+		return
+	if kind == "records" and (generation != _leaderboard_gen or not _records_view):
 		return
 	if kind == "live_ranks" and generation != _live_ranks_gen:
 		return
@@ -1475,6 +1677,23 @@ func _on_request_completed(
 		queue_redraw()
 		return
 
+	if kind == "records":
+		if response_code == 200:
+			var parsed = JSON.parse_string(text)
+			if typeof(parsed) == TYPE_ARRAY:
+				entries = parsed
+			else:
+				entries = []
+			if status_text == "Loading replay...":
+				status_text = ""
+			_clamp_leaderboard_page()
+		else:
+			entries = []
+			status_text = "Records unavailable"
+			_clamp_leaderboard_page()
+		queue_redraw()
+		return
+
 	if kind == "live_ranks":
 		live_top_scores.clear()
 		if response_code == 200:
@@ -1491,6 +1710,50 @@ func _on_request_completed(
 		if phase == Phase.NAME_ENTRY or phase == Phase.SUBMITTING:
 			queue_redraw()
 		return
+
+
+func _record_mode_label(entry: Dictionary) -> String:
+	var mode_id := _entry_text(entry, "modeId")
+	var device := "Mobile" if GameModes.is_mobile_board(mode_id) else "Desktop"
+	var family := ""
+	var difficulty := ""
+	var mode_part := ""
+	if GameModes.is_challenge_board(mode_id):
+		var name := _entry_text(entry, "challengeName")
+		if name.is_empty():
+			name = "Challenge"
+		family = _entry_text(entry, "family").to_lower()
+		difficulty = _entry_text(entry, "difficulty").to_lower()
+		if not GameModes.is_valid_family(family):
+			family = GameModes.CLASSIC
+		if not GameModes.is_valid_difficulty(difficulty):
+			difficulty = GameModes.DIFFICULTY_CLASSIC
+		mode_part = name
+		if family != GameModes.CLASSIC:
+			var period_unix := int(entry.get("periodUnix", 0))
+			if period_unix > 0:
+				mode_part = "%s %s" % [name, GameModes.period_label(family, period_unix)]
+	else:
+		family = GameModes.family_from_board_id(mode_id)
+		difficulty = GameModes.difficulty_from_board_id(mode_id)
+		mode_part = str(GameModes.FAMILY_LABELS.get(family, family))
+		if family != GameModes.CLASSIC:
+			mode_part = "%s %s" % [
+				mode_part,
+				GameModes.period_label(family, GameModes.period_unix_from_board_id(mode_id)),
+			]
+	var diff_label := str(GameModes.DIFFICULTY_LABELS.get(difficulty, difficulty))
+	return "%s · %s · %s" % [mode_part, diff_label, device]
+
+
+func _entry_text(entry: Dictionary, key: String) -> String:
+	var value: Variant = entry.get(key, "")
+	if value == null:
+		return ""
+	var text := str(value).strip_edges()
+	if text.is_empty() or text == "<null>" or text == "null":
+		return ""
+	return text
 
 
 func _board_title() -> String:
@@ -1624,19 +1887,24 @@ func _draw_name_field_chrome(field: Rect2, active: bool) -> void:
 func _layout_leaderboard(vp: Vector2) -> Rect2:
 	var ui_scale := _ui_scale
 	var touch_ui := PlayDevice.is_touch_primary()
-	var panel_w := minf(900.0 * ui_scale, vp.x - 24.0)
+	var panel_w := minf((1180.0 if _records_view else 900.0) * ui_scale, vp.x - 24.0)
 	if touch_ui:
-		panel_w = minf(maxf(720.0 * ui_scale, 320.0), vp.x - 12.0)
+		if _records_view:
+			panel_w = vp.x - 12.0
+		else:
+			panel_w = minf(maxf(720.0 * ui_scale, 320.0), vp.x - 12.0)
 	var row_h := 28.0 * ui_scale
 	var header_h := 22.0 * ui_scale
 	var rows := clampi(entries.size(), 1, HighscoreConfig.LEADERBOARD_PAGE_SIZE)
 	var page_count := _leaderboard_page_count()
 	var pager_h := 40.0 * ui_scale if page_count > 1 else 0.0
 	var tab_h := maxf(32.0, 28.0 * ui_scale)
-	var challenge_view := is_challenge_active()
-	var tab_rows := 1.0 if challenge_view else 3.0
+	var challenge_filters := is_challenge_active() and not _records_view
+	var tab_rows := 1.0 if _records_view else (2.0 if is_challenge_active() else 4.0)
 	var period_h := 0.0
-	if challenge_view:
+	if _records_view:
+		period_h = 0.0
+	elif is_challenge_active():
 		period_h = 36.0 * ui_scale
 	elif _view_family != GameModes.CLASSIC:
 		period_h = tab_h
@@ -1658,28 +1926,36 @@ func _layout_leaderboard(vp: Vector2) -> Rect2:
 	var panel := Rect2((vp.x - panel_w) * 0.5, panel_y, panel_w, panel_h)
 	var gap := 8.0
 	var tab_y := panel.position.y + 52.0 * ui_scale
+	_tab_board_rect = Rect2()
+	_tab_records_rect = Rect2()
 	_tab_classic_rect = Rect2()
 	_tab_daily_rect = Rect2()
 	_tab_weekly_rect = Rect2()
 	_tab_diff_classic_rect = Rect2()
 	_tab_diff_hardcore_rect = Rect2()
+	_tab_desktop_rect = Rect2()
+	_tab_mobile_rect = Rect2()
 	_period_prev_rect = Rect2()
 	_period_next_rect = Rect2()
-	var platform_y := tab_y
-	if not challenge_view:
+	var scope_w := (panel.size.x - 24.0 - gap) * 0.5
+	_tab_board_rect = Rect2(panel.position.x + 12.0, tab_y, scope_w, tab_h)
+	_tab_records_rect = Rect2(_tab_board_rect.end.x + gap, tab_y, scope_w, tab_h)
+	var platform_y := _tab_board_rect.end.y + 8.0
+	if not _records_view and not challenge_filters:
 		var family_w := (panel.size.x - 24.0 - gap * 2.0) / 3.0
-		_tab_classic_rect = Rect2(panel.position.x + 12.0, tab_y, family_w, tab_h)
-		_tab_daily_rect = Rect2(_tab_classic_rect.end.x + gap, tab_y, family_w, tab_h)
-		_tab_weekly_rect = Rect2(_tab_daily_rect.end.x + gap, tab_y, family_w, tab_h)
+		_tab_classic_rect = Rect2(panel.position.x + 12.0, platform_y, family_w, tab_h)
+		_tab_daily_rect = Rect2(_tab_classic_rect.end.x + gap, platform_y, family_w, tab_h)
+		_tab_weekly_rect = Rect2(_tab_daily_rect.end.x + gap, platform_y, family_w, tab_h)
 		var diff_w := (panel.size.x - 24.0 - gap) * 0.5
 		var diff_y := _tab_classic_rect.end.y + 8.0
 		_tab_diff_classic_rect = Rect2(panel.position.x + 12.0, diff_y, diff_w, tab_h)
 		_tab_diff_hardcore_rect = Rect2(_tab_diff_classic_rect.end.x + gap, diff_y, diff_w, tab_h)
 		platform_y = _tab_diff_classic_rect.end.y + 8.0
-	var platform_w := (panel.size.x - 24.0 - gap) * 0.5
-	_tab_desktop_rect = Rect2(panel.position.x + 12.0, platform_y, platform_w, tab_h)
-	_tab_mobile_rect = Rect2(_tab_desktop_rect.end.x + gap, platform_y, platform_w, tab_h)
-	if not challenge_view and _view_family != GameModes.CLASSIC:
+	if not _records_view:
+		var platform_w := (panel.size.x - 24.0 - gap) * 0.5
+		_tab_desktop_rect = Rect2(panel.position.x + 12.0, platform_y, platform_w, tab_h)
+		_tab_mobile_rect = Rect2(_tab_desktop_rect.end.x + gap, platform_y, platform_w, tab_h)
+	if not _records_view and not challenge_filters and _view_family != GameModes.CLASSIC:
 		var period_y := _tab_desktop_rect.end.y + 8.0
 		var period_btn_w := maxf(36.0, 40.0 * ui_scale)
 		_period_prev_rect = Rect2(panel.position.x + 12.0, period_y, period_btn_w, tab_h)
