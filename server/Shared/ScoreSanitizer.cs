@@ -35,12 +35,41 @@ public static partial class ScoreSanitizer
         if (string.IsNullOrWhiteSpace(name))
             return "Anonymous";
 
-        var trimmed = name.Trim();
+        // Compose first so "a" + ring becomes "å" (and "o" + stroke becomes "ø")
+        // before the length cap or the character filter can split them.
+        var trimmed = name.Normalize(NormalizationForm.FormC).Trim();
+        if (trimmed.Length == 0)
+            return "Anonymous";
         if (trimmed.Length > MaxPlayerNameLength)
             trimmed = trimmed[..MaxPlayerNameLength];
 
         var cleaned = InvalidNameChars().Replace(trimmed, string.Empty);
         return string.IsNullOrEmpty(cleaned) ? "Anonymous" : cleaned;
+    }
+
+    /// <summary>
+    /// Query-string player name. Accepts a percent-encoded value (spaces as %20 or +)
+    /// and Latin-1 letters such as æ, ø, and å.
+    /// </summary>
+    public static string SanitizePlayerNameQuery(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return string.Empty;
+
+        var text = name.Replace("+", " ", StringComparison.Ordinal);
+        if (text.Contains('%'))
+        {
+            try
+            {
+                text = Uri.UnescapeDataString(text);
+            }
+            catch (UriFormatException)
+            {
+                // Leave the raw text. Sanitize drops characters that are not part of a name.
+            }
+        }
+
+        return SanitizePlayerName(text);
     }
 
     public static string SanitizeModeId(string? modeId)

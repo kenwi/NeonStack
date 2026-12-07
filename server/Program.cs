@@ -340,8 +340,8 @@ app.MapGet("/api/scores/{modeId}", async (
     return Results.Ok(entries);
 });
 
-app.MapGet("/api/players/{playerId}/scores", async (
-    string playerId,
+app.MapGet("/api/players/scores", async (
+    string? name,
     int? top,
     JsonFileScoreStore store,
     ChallengeStore challenges,
@@ -351,29 +351,29 @@ app.MapGet("/api/players/{playerId}/scores", async (
 {
     var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     var count = Math.Clamp(top ?? JsonFileScoreStore.MaxPersonalRecords, 1, JsonFileScoreStore.MaxPersonalRecords);
-    var sanitizedPlayerId = ScoreSanitizer.SanitizePlayerId(playerId);
+    var sanitizedName = ScoreSanitizer.SanitizePlayerNameQuery(name);
 
     logger.LogInformation(
-        "GET /api/players/{PlayerId}/scores request: ClientIp={ClientIp}, Top={Top}",
-        string.IsNullOrEmpty(sanitizedPlayerId) ? "(invalid)" : sanitizedPlayerId,
+        "GET /api/players/scores request: ClientIp={ClientIp}, PlayerName={PlayerName}, Top={Top}",
         clientIp,
+        string.IsNullOrEmpty(sanitizedName) ? "(none)" : sanitizedName,
         count);
 
-    if (string.IsNullOrEmpty(sanitizedPlayerId))
+    if (string.IsNullOrEmpty(sanitizedName))
     {
         logger.LogWarning(
-            "GET /api/players/scores rejected: ClientIp={ClientIp}, Error=PlayerId is required",
+            "GET /api/players/scores rejected: ClientIp={ClientIp}, Error=PlayerName is required",
             clientIp);
-        return Results.BadRequest(new { error = "PlayerId is required." });
+        return Results.BadRequest(new { error = "PlayerName is required." });
     }
 
-    var entries = await store.GetForPlayerAsync(sanitizedPlayerId, count, cancellationToken);
+    var entries = await store.GetForPlayerNameAsync(sanitizedName, count, cancellationToken);
     await AttachChallengeLabelsAsync(entries, challenges, cancellationToken);
 
     logger.LogInformation(
-        "GET /api/players/{PlayerId}/scores succeeded: ClientIp={ClientIp}, ReturnedCount={ReturnedCount}",
-        sanitizedPlayerId,
+        "GET /api/players/scores succeeded: ClientIp={ClientIp}, PlayerName={PlayerName}, ReturnedCount={ReturnedCount}",
         clientIp,
+        sanitizedName,
         entries.Count);
     return Results.Ok(entries);
 });

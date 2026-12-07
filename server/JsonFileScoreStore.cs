@@ -200,19 +200,18 @@ public sealed class JsonFileScoreStore
     }
 
     /// <summary>
-    /// Every stored score for a device player id, best score first.
-    /// Rank is that score's place on its own board. Entries saved before player ids
-    /// were stored are skipped.
+    /// Every stored score for a player name, best score first. Matching ignores case,
+    /// so the same name on another device is included. Rank is that score's place on its own board.
     /// </summary>
-    public async Task<IReadOnlyList<PersonalScoreEntry>> GetForPlayerAsync(
-        string playerId,
+    public async Task<IReadOnlyList<PersonalScoreEntry>> GetForPlayerNameAsync(
+        string playerName,
         int top,
         CancellationToken cancellationToken = default)
     {
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            if (string.IsNullOrEmpty(playerId))
+            if (string.IsNullOrEmpty(playerName))
                 return Array.Empty<PersonalScoreEntry>();
 
             var data = await ReadAsync(cancellationToken);
@@ -227,7 +226,8 @@ public sealed class JsonFileScoreStore
                 for (var i = 0; i < ordered.Count; i++)
                 {
                     var entry = ordered[i];
-                    if (!string.Equals(entry.PlayerId, playerId, StringComparison.Ordinal))
+                    var storedName = ScoreSanitizer.SanitizePlayerName(entry.PlayerName);
+                    if (!string.Equals(storedName, playerName, StringComparison.OrdinalIgnoreCase))
                         continue;
                     matches.Add(ToPersonalEntry(modeId, i + 1, entry));
                 }
@@ -241,9 +241,9 @@ public sealed class JsonFileScoreStore
                 .ToArray();
 
             _logger.LogInformation(
-                "Personal records queried: PlayerId={PlayerId}, RequestedTop={RequestedTop}, " +
+                "Personal records queried: PlayerName={PlayerName}, RequestedTop={RequestedTop}, " +
                 "ReturnedCount={ReturnedCount}, MatchedCount={MatchedCount}",
-                playerId,
+                playerName,
                 top,
                 results.Length,
                 matches.Count);
