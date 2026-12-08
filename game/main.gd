@@ -54,7 +54,7 @@ const HELP_KEYS := [
 	["J", "Toggle juice FX"],
 	["B", "Cycle background"],
 	["T", "Cycle color theme"],
-	["G", "Toggle rank greetings"],
+	["G", "Toggle score greetings"],
 	["Q", "Quit"],
 	["H", "Toggle this help"],
 	["S", "Score table"],
@@ -239,6 +239,8 @@ const ROTATE_KICKS: Array[Vector2i] = [
 ]
 ## Best leaderboard place greeted this run (11 = not yet in top 10).
 var _rank_announced := 11
+## True after this run has greeted a new personal best on the current board.
+var _personal_best_announced := false
 var leaderboard_greetings := true
 var backdrop_mode: BackdropMode = BackdropMode.HORIZON
 
@@ -521,6 +523,7 @@ func _new_game(seed_override: int = -1) -> void:
 	sim_tick = 0
 	tick_accum = 0.0
 	_rank_announced = 11
+	_personal_best_announced = false
 	_bot_disqualified = _bot_enabled
 	if _play_bot != null:
 		_play_bot.clear_plan()
@@ -537,6 +540,8 @@ func _new_game(seed_override: int = -1) -> void:
 			highscores.set_game_mode(game_mode, period, difficulty)
 		highscores.reset_run()
 		highscores.refresh_live_ranks()
+		if highscores.has_method("refresh_personal_best"):
+			highscores.refresh_personal_best()
 	if juice != null:
 		juice.reset_run()
 	if replay_recorder != null:
@@ -625,6 +630,10 @@ func _handle_editor_debug_keys(event: InputEvent) -> bool:
 	if OS.has_feature("editor") and not replay_mode and _key_pressed(event, KEY_PAGEDOWN):
 		_debug_step_level(-1)
 		return true
+	if OS.has_feature("editor") and _key_pressed(event, KEY_F3):
+		if juice != null:
+			juice.announce_personal_best(_board_center(), true)
+		return true
 	if _key_pressed(event, KEY_F2):
 		_editor_clear_player_data()
 		_editor_debug_lines = PackedStringArray([
@@ -641,7 +650,7 @@ func _handle_editor_debug_keys(event: InputEvent) -> bool:
 
 func _build_editor_debug_dump() -> PackedStringArray:
 	var lines: PackedStringArray = PackedStringArray()
-	lines.append("DEBUG (F1 toggle · F2 clear player)")
+	lines.append("DEBUG (F1 toggle · F2 clear player · F3 personal best)")
 	lines.append("user_data: %s" % OS.get_user_data_dir())
 	lines.append("api: %s" % HighscoreConfig.API_BASE_URL)
 	lines.append(
@@ -1822,15 +1831,40 @@ func _backdrop_mode_label() -> String:
 func _check_leaderboard_greetings() -> void:
 	if not leaderboard_greetings or replay_mode or highscores == null or juice == null or game_over:
 		return
+	_check_personal_best()
 	var rank: int = highscores.rank_for_score(score)
 	if rank <= 0 or rank >= _rank_announced:
 		return
 	for place in range(_rank_announced - 1, rank - 1, -1):
 		if place >= 1 and place <= 10:
 			juice.announce_rank(place, _board_center())
-	if rank == 1:
+	if rank == 1 and _is_new_personal_best():
 		juice.announce_new_record(_board_center())
 	_rank_announced = rank
+
+
+func _on_personal_best_ready() -> void:
+	_check_personal_best()
+
+
+## True only when this run has passed a score already saved for this name on this board.
+## A first run (no earlier score, or the lookup has not returned) stays quiet.
+func _is_new_personal_best() -> bool:
+	if highscores == null or not highscores.has_method("personal_best_score"):
+		return false
+	var best: int = highscores.personal_best_score()
+	return best > 0 and score > best
+
+
+func _check_personal_best() -> void:
+	if _personal_best_announced:
+		return
+	if not leaderboard_greetings or replay_mode or highscores == null or juice == null or game_over:
+		return
+	if not _is_new_personal_best():
+		return
+	_personal_best_announced = true
+	juice.announce_personal_best(_board_center())
 
 
 func _toggle_leaderboard_greetings() -> void:

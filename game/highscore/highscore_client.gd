@@ -50,8 +50,11 @@ var _submit_gen := 0
 var _leaderboard_gen := 0
 var _replay_gen := 0
 var _live_ranks_gen := 0
+var _personal_best_gen := 0
 ## Descending finalScore values for live in-run top-10 greetings (submit mode).
 var live_top_scores: Array[int] = []
+## Best score this name has on the current board. -1 until the lookup returns, 0 if none.
+var personal_best := -1
 var _submit_lock := false
 var _name_edit: LineEdit
 var _name_field_style: StyleBoxFlat
@@ -488,6 +491,31 @@ func refresh_live_ranks() -> void:
 		HighscoreConfig.LIVE_RANK_TOP_COUNT,
 	]
 	_send("live_ranks", url, PackedStringArray(), HTTPClient.METHOD_GET, "", mode_id, generation)
+
+
+## Prefetch this name's best on the current board for the in-run personal-best greeting.
+func refresh_personal_best() -> void:
+	_personal_best_gen += 1
+	var generation := _personal_best_gen
+	personal_best = -1
+	var mode_id: String = HighscoreChecksum.sanitize_mode_id(submit_mode_id)
+	var name := HighscoreChecksum.sanitize_player_name(player_name)
+	if mode_id.is_empty() or name.is_empty():
+		personal_best = 0
+		return
+	# mode= limits the list once the server knows it. Older servers ignore it
+	# and return every board, which the response handler still filters.
+	var url := "%s/api/players/scores?name=%s&mode=%s&top=%d" % [
+		HighscoreConfig.API_BASE_URL.trim_suffix("/"),
+		name.uri_encode(),
+		mode_id.uri_encode(),
+		HighscoreConfig.PERSONAL_RECORD_COUNT,
+	]
+	_send("personal_best", url, PackedStringArray(), HTTPClient.METHOD_GET, "", mode_id, generation)
+
+
+func personal_best_score() -> int:
+	return personal_best
 
 
 ## Hypothetical board rank for a live score (1 = best). 0 = outside the top 10.
@@ -1636,6 +1664,11 @@ func _on_request_completed(
 		return
 	if kind == "live_ranks" and generation != _live_ranks_gen:
 		return
+	if kind == "personal_best" and (
+		generation != _personal_best_gen
+		or mode_id != HighscoreChecksum.sanitize_mode_id(submit_mode_id)
+	):
+		return
 	if kind in ["replay_upload", "replay_fetch"] and generation != _replay_gen:
 		return
 	var text := body.get_string_from_utf8()
@@ -1737,6 +1770,31 @@ func _on_request_completed(
 		if phase == Phase.NAME_ENTRY or phase == Phase.SUBMITTING:
 			queue_redraw()
 		return
+
+	if kind == "personal_best":
+		if response_code == 200:
+			personal_best = _best_score_for_mode(text, mode_id)
+		else:
+			personal_best = -1
+		var main := get_parent()
+		if main != null and main.has_method("_on_personal_best_ready"):
+			main._on_personal_best_ready()
+		return
+
+
+func _best_score_for_mode(text: String, mode_id: String) -> int:
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_ARRAY:
+		return 0
+	var best := 0
+	for entry in parsed:
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var entry_mode := HighscoreChecksum.sanitize_mode_id(str(entry.get("modeId", "")))
+		if entry_mode != mode_id:
+			continue
+		best = maxi(best, int(entry.get("finalScore", 0)))
+	return best
 
 
 func _record_mode_label(entry: Dictionary) -> String:

@@ -343,6 +343,7 @@ app.MapGet("/api/scores/{modeId}", async (
 app.MapGet("/api/players/scores", async (
     string? name,
     int? top,
+    string? mode,
     JsonFileScoreStore store,
     ChallengeStore challenges,
     HttpContext httpContext,
@@ -352,11 +353,13 @@ app.MapGet("/api/players/scores", async (
     var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     var count = Math.Clamp(top ?? JsonFileScoreStore.MaxPersonalRecords, 1, JsonFileScoreStore.MaxPersonalRecords);
     var sanitizedName = ScoreSanitizer.SanitizePlayerNameQuery(name);
+    var modeId = ScoreSanitizer.SanitizeModeId(mode);
 
     logger.LogInformation(
-        "GET /api/players/scores request: ClientIp={ClientIp}, PlayerName={PlayerName}, Top={Top}",
+        "GET /api/players/scores request: ClientIp={ClientIp}, PlayerName={PlayerName}, ModeId={ModeId}, Top={Top}",
         clientIp,
         string.IsNullOrEmpty(sanitizedName) ? "(none)" : sanitizedName,
+        string.IsNullOrEmpty(modeId) ? "(all)" : modeId,
         count);
 
     if (string.IsNullOrEmpty(sanitizedName))
@@ -367,7 +370,11 @@ app.MapGet("/api/players/scores", async (
         return Results.BadRequest(new { error = "PlayerName is required." });
     }
 
-    var entries = await store.GetForPlayerNameAsync(sanitizedName, count, cancellationToken);
+    var entries = await store.GetForPlayerNameAsync(
+        sanitizedName,
+        count,
+        string.IsNullOrEmpty(modeId) ? null : modeId,
+        cancellationToken);
     await AttachChallengeLabelsAsync(entries, challenges, cancellationToken);
 
     logger.LogInformation(

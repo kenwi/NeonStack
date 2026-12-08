@@ -20,7 +20,7 @@ A stylized neon Tetris clone built with **Godot 4.7**. Play in the browser or on
 - Private challenge boards (custom name, share link, locked mode/difficulty)
 - Touch-primary layout with upper-zone DAS and on-screen controls
 - Cycleable color themes, neon backdrops, juice FX, and in-game music
-- Live top-10 rank greetings during a run
+- Live top-10 and personal-best greetings during a run
 - Highscore submit with SHA-256 checksums and optional replay upload
 - In-game replay viewer (speed, scrub) for uploaded runs
 - Headless replay verifier for ops (not shipped in web/Linux exports)
@@ -70,7 +70,7 @@ Point the client at a highscores API by editing `API_BASE_URL` in [`game/highsco
 | T | Cycle color theme |
 | B | Cycle background |
 | J | Toggle juice FX |
-| G | Toggle rank greetings |
+| G | Toggle score greetings |
 | Q | Quit |
 
 ### Touch

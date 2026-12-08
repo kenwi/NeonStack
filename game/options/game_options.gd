@@ -38,7 +38,7 @@ static func entries(touch_primary: bool) -> Array:
 		{
 			"id": ID_GREETINGS,
 			"title": "Rank greetings",
-			"blurb": "Announce when you climb into the top 10.",
+			"blurb": "Announce a top 10 climb or a new personal best.",
 		},
 		{
 			"id": ID_MUTE,

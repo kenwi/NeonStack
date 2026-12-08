@@ -206,6 +206,7 @@ public sealed class JsonFileScoreStore
     public async Task<IReadOnlyList<PersonalScoreEntry>> GetForPlayerNameAsync(
         string playerName,
         int top,
+        string? modeId = null,
         CancellationToken cancellationToken = default)
     {
         await _lock.WaitAsync(cancellationToken);
@@ -216,8 +217,10 @@ public sealed class JsonFileScoreStore
 
             var data = await ReadAsync(cancellationToken);
             var matches = new List<PersonalScoreEntry>();
-            foreach (var (modeId, entries) in data.Modes)
+            foreach (var (boardId, entries) in data.Modes)
             {
+                if (!string.IsNullOrEmpty(modeId) && !string.Equals(boardId, modeId, StringComparison.Ordinal))
+                    continue;
                 var ordered = entries
                     .OrderByDescending(e => e.FinalScore)
                     .ThenBy(e => e.ElapsedSeconds)
@@ -229,7 +232,7 @@ public sealed class JsonFileScoreStore
                     var storedName = ScoreSanitizer.SanitizePlayerName(entry.PlayerName);
                     if (!string.Equals(storedName, playerName, StringComparison.OrdinalIgnoreCase))
                         continue;
-                    matches.Add(ToPersonalEntry(modeId, i + 1, entry));
+                    matches.Add(ToPersonalEntry(boardId, i + 1, entry));
                 }
             }
 
@@ -241,9 +244,10 @@ public sealed class JsonFileScoreStore
                 .ToArray();
 
             _logger.LogInformation(
-                "Personal records queried: PlayerName={PlayerName}, RequestedTop={RequestedTop}, " +
+                "Personal records queried: PlayerName={PlayerName}, ModeId={ModeId}, RequestedTop={RequestedTop}, " +
                 "ReturnedCount={ReturnedCount}, MatchedCount={MatchedCount}",
                 playerName,
+                string.IsNullOrEmpty(modeId) ? "(all)" : modeId,
                 top,
                 results.Length,
                 matches.Count);

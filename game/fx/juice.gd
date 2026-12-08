@@ -30,6 +30,8 @@ var _milestone_flash_timer := 0.0
 var _milestone_flash_score := 0
 var _milestone_index := 0
 var _combo := 0
+## Editor preview can show a greeting while juice is toggled off.
+var _force_draw := false
 
 
 func _ready() -> void:
@@ -274,6 +276,29 @@ func announce_new_record(board_center: Vector2) -> void:
 	queue_redraw()
 
 
+## Beating this player's best on the current board. `force` is the editor preview.
+func announce_personal_best(board_center: Vector2, force := false) -> void:
+	if not force and not _fx_on():
+		return
+	if force:
+		_force_draw = true
+	_level_flash_timer = 1.25
+	_level_flash_level = 1
+	_banner_text = "NEW BEST"
+	_banner_timer = 1.35
+	_banner_color = ColorTheme.gold()
+	_floaters.append({
+		"text": "PERSONAL BEST",
+		"pos": board_center + Vector2(0, 28.0),
+		"vel": Vector2(0, -36.0),
+		"color": ColorTheme.gold(),
+		"life": 1.4,
+		"max_life": 1.4,
+		"size": 48,
+	})
+	queue_redraw()
+
+
 func _format_milestone(score: int) -> String:
 	if score >= 1000 and score % 1000 == 0:
 		return "%dK!" % int(score / 1000.0)
@@ -290,7 +315,7 @@ func active_pulse_scale(grounded: bool, lock_timer: float, lock_limit: float = 0
 
 
 func tick(delta: float) -> void:
-	if not _fx_on():
+	if not _fx_on() and not _force_draw:
 		return
 	_tick_list(_trail, delta)
 	_tick_list(_impacts, delta)
@@ -317,6 +342,9 @@ func tick(delta: float) -> void:
 		_level_flash_timer = maxf(0.0, _level_flash_timer - delta)
 	if _milestone_flash_timer > 0.0:
 		_milestone_flash_timer = maxf(0.0, _milestone_flash_timer - delta)
+	if _force_draw and not _fx_on():
+		if _banner_timer <= 0.0 and _floaters.is_empty() and _level_flash_timer <= 0.0:
+			_force_draw = false
 	if (
 		not _trail.is_empty()
 		or not _impacts.is_empty()
@@ -330,7 +358,7 @@ func tick(delta: float) -> void:
 
 
 func draw_fx(host: CanvasItem) -> void:
-	if not _fx_on() or _font == null:
+	if _font == null or (not _fx_on() and not _force_draw):
 		return
 	if _level_flash_timer > 0.0:
 		var life := clampf(_level_flash_timer / 1.1, 0.0, 1.0)
@@ -450,6 +478,7 @@ func _tick_list(list: Array, delta: float) -> void:
 
 
 func _clear_fx() -> void:
+	_force_draw = false
 	_trail.clear()
 	_impacts.clear()
 	_bursts.clear()

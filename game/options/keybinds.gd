@@ -77,7 +77,7 @@ const META := {
 	JUICE: {"title": "Juice FX", "blurb": "Toggle particles and screen flashing."},
 	BACKDROP: {"title": "Background", "blurb": "Cycle dim lines, bright lines, or horizon."},
 	THEME: {"title": "Color theme", "blurb": "Cycle the UI color palette."},
-	GREETINGS: {"title": "Rank greetings", "blurb": "Toggle leaderboard climb announcements."},
+	GREETINGS: {"title": "Rank greetings", "blurb": "Toggle top 10 and personal best announcements."},
 	QUIT: {"title": "Quit", "blurb": "Leave the game."},
 }
 
