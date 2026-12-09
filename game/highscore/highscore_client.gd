@@ -812,7 +812,7 @@ func _draw_name_panel(vp: Vector2) -> void:
 	var panel := _layout_name_targets(vp)
 	var ui_scale := _ui_scale
 	var touch_ui := PlayDevice.is_touch_primary()
-	draw_rect(panel, ColorTheme.bg_panel(0.94), true, -1.0, true)
+	draw_rect(panel, ColorTheme.bg_panel(1.0), true, -1.0, true)
 	draw_rect(panel, ColorTheme.accent(0.55), false, maxf(1.0, 2.0 * ui_scale), true)
 
 	var title_size := maxi(18, int(round(26 * ui_scale)))
@@ -1151,7 +1151,7 @@ func _draw_leaderboard_panel(vp: Vector2) -> void:
 	var panel := _layout_leaderboard(vp)
 	var ui_scale := _ui_scale
 	var touch_ui := PlayDevice.is_touch_primary()
-	draw_rect(panel, ColorTheme.bg_panel(0.94), true, -1.0, true)
+	draw_rect(panel, ColorTheme.bg_panel(1.0), true, -1.0, true)
 	draw_rect(panel, ColorTheme.accent(0.55), false, maxf(1.0, 2.0 * ui_scale), true)
 
 	var title_size := maxi(18, int(round(26 * ui_scale)))
